@@ -113,6 +113,8 @@ const RadarTab = () => {
   const tiltRef          = useRef('0.5');
   const warningsLayerRef    = useRef(null);
   const warningsIntervalRef = useRef(null);
+  const tracksGroupRef      = useRef(null);
+  const showTracksRef       = useRef(true);
 
   const [stations,     setStations]     = useState([]);
   const [selected,     setSelected]     = useState(null);
@@ -131,6 +133,7 @@ const RadarTab = () => {
   const [showRings,      setShowRings]      = useState(true);
   const arrowMarkersRef = useRef([]);
   const rangeRingsRef   = useRef([]);
+  const [showTracks,     setShowTracks]     = useState(true);
 
   // ── init map ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -313,13 +316,81 @@ const RadarTab = () => {
   }, []);
 
   // Keep refs in sync for use in intervals
-  useEffect(() => { selectedRef.current = selected; }, [selected]);
-  useEffect(() => { productRef.current  = product;  }, [product]);
-  useEffect(() => { tiltRef.current     = tilt;     }, [tilt]);
+  useEffect(() => { selectedRef.current  = selected;    }, [selected]);
+  useEffect(() => { productRef.current   = product;     }, [product]);
+  useEffect(() => { tiltRef.current      = tilt;        }, [tilt]);
+  useEffect(() => { showTracksRef.current = showTracks; }, [showTracks]);
 
   useEffect(() => {
     if (selected) loadRadar(selected, product, tilt);
   }, [selected, product, tilt, loadRadar]);
+
+  // ── storm tracks overlay ───────────────────────────────────────────────────
+  const fetchTracks = useCallback(async (stn) => {
+    const map = mapRef.current;
+    if (tracksGroupRef.current) {
+      map?.removeLayer(tracksGroupRef.current);
+      tracksGroupRef.current = null;
+    }
+    if (!stn || !map) return;
+    try {
+      const res  = await fetch(`/api/radar/tracks?station=${stn.id}&lat=${stn.lat}&lng=${stn.lng}`);
+      const data = await res.json();
+      const tracks = data.tracks ?? [];
+      if (!tracks.length) return;
+
+      const group = L.featureGroup().addTo(map);
+
+      tracks.forEach((track) => {
+        const { points } = track;
+        if (points.length < 2) return;
+
+        // Dashed extrapolation line
+        L.polyline(points.map(p => [p.lat, p.lng]), {
+          color: '#facc15', weight: 2, dashArray: '8 5', opacity: 0.85, zIndex: 25,
+        }).addTo(group);
+
+        // Dot + label at each forecast step
+        points.forEach((p, i) => {
+          if (i === 0) {
+            // Current position — solid filled circle
+            L.circleMarker([p.lat, p.lng], {
+              radius: 6, color: '#facc15', fillColor: '#facc15',
+              fillOpacity: 1, weight: 2, zIndex: 26,
+            }).addTo(group);
+          } else {
+            const opacity = 1 - i * 0.15;
+            const marker = L.circleMarker([p.lat, p.lng], {
+              radius: 4, color: '#facc15', fillColor: '#1f2937',
+              fillOpacity: 0.7, weight: 1.5, opacity, zIndex: 26,
+            }).addTo(group);
+            if (p.minsAhead === 30 || p.minsAhead === 60) {
+              marker.bindTooltip(`+${p.minsAhead}min`, {
+                permanent: true, direction: 'top', offset: [0, -6],
+                className: 'radar-track-label',
+              }).openTooltip();
+            }
+          }
+        });
+      });
+
+      tracksGroupRef.current = group;
+    } catch (e) {
+      console.error('tracks fetch failed', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showTracks && selected) {
+      fetchTracks(selected);
+    } else if (!showTracks) {
+      const map = mapRef.current;
+      if (tracksGroupRef.current && map) {
+        map.removeLayer(tracksGroupRef.current);
+        tracksGroupRef.current = null;
+      }
+    }
+  }, [selected, showTracks, fetchTracks]);
 
   // ── auto-refresh every 60 s ────────────────────────────────────────────────
   useEffect(() => {
@@ -327,6 +398,7 @@ const RadarTab = () => {
     const id = setInterval(() => {
       if (selectedRef.current) {
         loadRadar(selectedRef.current, productRef.current, tiltRef.current);
+        if (showTracksRef.current) fetchTracks(selectedRef.current);
       }
     }, 60_000);
     return () => clearInterval(id);
@@ -539,6 +611,14 @@ const RadarTab = () => {
             RINGS
           </button>
         )}
+        <button onClick={() => setShowTracks(t => !t)}
+          className={`px-3 py-1.5 text-xs font-bold tracking-wider uppercase rounded border transition-all ${
+            showTracks
+              ? 'border-green-500 text-green-400 bg-green-500/10'
+              : 'border-gray-700 text-gray-400 hover:border-gray-500 hover:text-gray-200'
+          }`}>
+          {showTracks ? 'TRACKS ON' : 'TRACKS OFF'}
+        </button>
         {showWarnings && warningsUpdatedAt && (
           <span className="text-xs font-mono text-gray-500 shrink-0">
             UPD {fmtUtc(warningsUpdatedAt.toISOString())}
@@ -605,6 +685,7 @@ const RadarTab = () => {
         Source: NOAA/NWS RIDGE2 · WSR-88D · Esri World Imagery{selected ? ` · ${selected.id} — ${selected.name}` : ''}
         {frames.length > 0 ? ` · ${frames.length} frames` : ''}
         {showWarnings ? ' · NWS Active Alerts' : ''}
+        {showTracks && selected ? ' · SCIT Storm Tracks' : ''}
       </p>
     </div>
   );

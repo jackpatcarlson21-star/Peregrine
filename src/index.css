@@ -47,4 +47,17 @@
   .leaflet-popup-close-button:hover {
     color: #fbbf24 !important;
   }
+  .radar-track-label {
+    background: rgba(17, 24, 39, 0.85) !important;
+    border: 1px solid #facc15 !important;
+    color: #facc15 !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 9px !important;
+    font-weight: bold !important;
+    padding: 1px 4px !important;
+    border-radius: 2px !important;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+  }
+  .radar-track-label::before { display: none !important; }
 }

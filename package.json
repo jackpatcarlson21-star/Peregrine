@@ -16,6 +16,7 @@
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "sharp": "^0.35.1",
     "topojson-client": "^3.1.0",
     "us-atlas": "^3.0.1"
   },
